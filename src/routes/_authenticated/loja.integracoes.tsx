@@ -53,6 +53,7 @@ type Integracao = {
   icon: React.ComponentType<{ className?: string }>;
   cor: string;
   configuravel?: boolean;
+  emBreve?: boolean;
 };
 
 const integracoesData: Integracao[] = [
@@ -70,13 +71,14 @@ const integracoesData: Integracao[] = [
     id: "mercadopago",
     nome: "Mercado Pago",
     descricao:
-      "Receba via Cartão de Crédito com parcelamento diretamente no checkout. Configure sua Public Key e Access Token.",
+      "Salve suas credenciais de Public Key e Access Token antecipadamente. A cobrança direta via cartão no checkout estará disponível em breve.",
     categoria: "Pagamentos",
     conectado: false,
     plano: "digital",
     icon: CreditCard,
     cor: "bg-indigo-50 text-indigo-600 dark:bg-indigo-950/30",
     configuravel: true,
+    emBreve: true,
   },
   {
     id: "cartao_assistido",
@@ -113,22 +115,24 @@ const integracoesData: Integracao[] = [
   {
     id: "google_analytics",
     nome: "Google Analytics 4",
-    descricao: "Acompanhe o tráfego, conversões e funil de vendas da sua vitrine.",
+    descricao: "Acompanhe o tráfego, conversões e funil de vendas da sua vitrine (em implementação — disponível em breve).",
     categoria: "Marketing",
     conectado: false,
     plano: "crescimento",
     icon: ExternalLink,
     cor: "bg-warning-soft text-warning",
+    emBreve: true,
   },
   {
     id: "meta_pixel",
     nome: "Meta Pixel",
-    descricao: "Remarketing e audiências personalizadas para anúncios no Instagram e Facebook.",
+    descricao: "Remarketing e audiências personalizadas para anúncios no Instagram e Facebook (em implementação — disponível em breve).",
     categoria: "Marketing",
     conectado: false,
     plano: "crescimento",
     icon: ExternalLink,
     cor: "bg-info-soft text-info",
+    emBreve: true,
   },
 ];
 
@@ -198,7 +202,10 @@ function ModalConfiguracaoMercadoPago({
         </button>
         <div className="mb-5">
           <p className="text-base font-bold text-gray-900">Configurar Mercado Pago</p>
-          <p className="mt-1 text-xs text-gray-500">
+          <div className="mt-2 rounded-xl bg-amber-50 p-2.5 text-xs text-amber-800 border border-amber-200">
+            ℹ️ <strong>Em implementação:</strong> As credenciais salvas aqui serão guardadas com segurança na sua loja e ativadas automaticamente quando a integração de checkout transparente estiver disponível.
+          </div>
+          <p className="mt-2 text-xs text-gray-500">
             Acesse{" "}
             <a href="https://www.mercadopago.com.br/developers/panel/app" target="_blank" rel="noopener noreferrer" className="text-indigo-600 underline">
               mercadopago.com.br/developers
@@ -742,10 +749,18 @@ function IntegracoesPage() {
         // Falha silenciosa — não bloqueia a UI
       }
     }
-    toast.success(
-      nextVal ? `Integração "${integ.nome}" ativada!` : `Integração "${integ.nome}" desativada.`,
-      { description: nextVal ? "Configuração aplicada na vitrine." : "Desconectada da vitrine." },
-    );
+    if (integ.emBreve) {
+      toast.info(`Configuração de "${integ.nome}" salva!`, {
+        description: nextVal
+          ? "Integração em desenvolvimento. Será ativada no checkout assim que liberada."
+          : "Desativada.",
+      });
+    } else {
+      toast.success(
+        nextVal ? `Integração "${integ.nome}" ativada!` : `Integração "${integ.nome}" desativada.`,
+        { description: nextVal ? "Configuração aplicada na vitrine." : "Desconectada da vitrine." },
+      );
+    }
   };
 
   const porCategoria = integracoesData.reduce<Record<string, Integracao[]>>((acc, item) => {
@@ -867,8 +882,13 @@ function IntegracoesPage() {
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-2">
                         <p className="text-sm font-semibold">{integ.nome}</p>
+                        {integ.emBreve && (
+                          <span className="rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/40 dark:text-amber-400 px-2 py-0.5 text-[10px] font-semibold">
+                            Em breve
+                          </span>
+                        )}
                         {precisaCrescimento && <PlanoBadge plan="crescimento" />}
-                        {isConectado && (
+                        {isConectado && !integ.emBreve && (
                           <span className="rounded-full bg-success-soft px-2 py-0.5 text-[10px] font-semibold text-success">
                             Conectado
                           </span>

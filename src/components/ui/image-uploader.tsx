@@ -9,6 +9,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Camera, Upload, X } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { cn } from "@/lib/utils";
@@ -54,6 +55,13 @@ export function ImageUploader({
 
   async function handleFile(file: File) {
     if (!file.type.startsWith("image/")) {
+      toast.error("Formato inválido. Selecione um arquivo de imagem (JPG, PNG, WEBP).");
+      return;
+    }
+
+    // Limite de 5 MB alinhado à política do bucket
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("A foto deve ter no máximo 5 MB.");
       return;
     }
 
@@ -64,7 +72,7 @@ export function ImageUploader({
     const userId = authData.user?.id;
 
     if (!userId) {
-      // Modo demo: converte para Base64 local (sem chamada ao Supabase Storage)
+      // Modo demo (não logado): converte para Base64 local para preview imediato
       const reader = new FileReader();
       reader.onload = (e) => {
         const dataUrl = e.target?.result as string;
@@ -85,15 +93,9 @@ export function ImageUploader({
       .upload(path, file, { upsert: true, contentType: file.type });
 
     if (uploadError) {
-      // Fallback: converte para Base64 se o upload falhar
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const dataUrl = e.target?.result as string;
-        setPreview(dataUrl);
-        onUploaded(dataUrl);
-        setLoading(false);
-      };
-      reader.readAsDataURL(file);
+      console.error("Erro no upload para o Supabase Storage:", uploadError);
+      toast.error("Falha ao enviar a foto para o servidor de armazenamento. Tente novamente.");
+      setLoading(false);
       return;
     }
 

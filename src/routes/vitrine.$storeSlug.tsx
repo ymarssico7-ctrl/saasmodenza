@@ -158,6 +158,8 @@ function VitrineLayout() {
           "metadata->descricao",
           "metadata->capaUrl",
           "metadata->store_subscription_active",
+          "metadata->cupons",
+          "metadata->frete",
         ].join(", "))
         .eq("slug", storeSlug)
         .maybeSingle();
@@ -168,7 +170,7 @@ function VitrineLayout() {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const raw = data as Record<string, any>;
       const safeMetadata: Record<string, unknown> = {};
-      const pubKeys = ["theme", "templateId", "showcaseConfigs", "vitrineSettings", "categorias", "descricao", "capaUrl", "store_subscription_active"] as const;
+      const pubKeys = ["theme", "templateId", "showcaseConfigs", "vitrineSettings", "categorias", "descricao", "capaUrl", "store_subscription_active", "cupons", "frete"] as const;
       for (const k of pubKeys) {
         if (raw[k] !== undefined && raw[k] !== null) safeMetadata[k] = raw[k];
       }
