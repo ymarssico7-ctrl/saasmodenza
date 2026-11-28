@@ -68,6 +68,28 @@ Deno.serve(async (req: Request) => {
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
 
+    // 0. Busca e valida o pedido no banco (BLINDAGEM CONTRA MANIPULAÇÃO DE PREÇO NO CLIENTE)
+    const { data: order, error: orderErr } = await supabase
+      .from("orders")
+      .select("id, total, store_id, payment_status")
+      .eq("id", orderId)
+      .eq("store_id", storeId)
+      .maybeSingle();
+
+    if (orderErr || !order) {
+      return json({ error: "Pedido não encontrado para esta loja" }, 404);
+    }
+
+    if (order.payment_status === "pago") {
+      return json({ error: "Este pedido já foi pago e confirmado." }, 400);
+    }
+
+    // O valor cobrado é SEMPRE o valor oficial registrado no banco de dados
+    const officialAmount = Number(order.total);
+    if (!officialAmount || officialAmount < 1) {
+      return json({ error: "Valor mínimo para Pix: R$ 1,00" }, 400);
+    }
+
     // 1. Busca a subconta ativa da lojista
     const { data: paymentAccount, error: paError } = await supabase
       .from("store_payment_accounts")
@@ -95,7 +117,7 @@ Deno.serve(async (req: Request) => {
     dueDate.setDate(dueDate.getDate() + 1);
     const dueDateStr = dueDate.toISOString().split("T")[0];
 
-    // 4. Cria a cobrança Pix Dinâmico na Asaas
+    // 4. Cria a cobrança Pix Dinâmico na Asaas com o valor oficial do banco
     const asaasRes = await fetch(`${ASAAS_BASE}/payments`, {
       method: "POST",
       headers: {
@@ -105,7 +127,7 @@ Deno.serve(async (req: Request) => {
       },
       body: JSON.stringify({
         billingType:       "PIX",
-        value:             amount,
+        value:             officialAmount,
         dueDate:           dueDateStr,
         externalReference: orderId,
         description:       `Pedido ${orderId} — Vestui`,

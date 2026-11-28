@@ -191,10 +191,13 @@ export const inventoryQuery = () =>
     staleTime: STALE_TIME,
     gcTime: GC_TIME,
     queryFn: async () => {
-      if (!(await hasSession())) return localGet<Tables<"inventory_items">>("inventory_items");
+      const { data: authData } = await supabase.auth.getUser();
+      const user = authData.user;
+      if (!user) return localGet<Tables<"inventory_items">>("inventory_items");
       const { data, error } = await supabase
         .from("inventory_items")
         .select("*")
+        .eq("user_id", user.id)
         .order("created_at", { ascending: false });
       if (error) throw new Error(error.message);
       return data ?? [];

@@ -207,7 +207,7 @@ function VitrineLayout() {
       if (!store?.owner_id) return [];
       const { data, error } = await supabase
         .from("inventory_items")
-        .select("*")
+        .select("id, user_id, store_id, name, category, color, sizes, sale_price, photo_url, created_at, updated_at")
         .eq("user_id", store.owner_id);
       if (error) {
         console.warn("Aviso ao carregar produtos da vitrine:", error);
