@@ -14,6 +14,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { brl, toNumber } from "@/lib/format";
 import { useStore } from "@/lib/store-context";
+import { mergeStoreMetadata } from "@/lib/store-metadata";
 import { useAccess } from "@/lib/useAccess";
 import { profileQuery } from "@/lib/db";
 
@@ -78,16 +79,18 @@ const opcoesIniciais: OpcaoEntrega[] = [
   {
     id: "correios_pac",
     label: "Correios PAC",
-    descricao: "Envio econômico pelos Correios. Calculado pelo CEP da cliente.",
+    descricao: "Envio econômico pelos Correios com taxa fixa configurável.",
     ativa: true,
     prazo: "5–8 dias úteis",
+    valor: 25,
   },
   {
     id: "correios_sedex",
     label: "Correios SEDEX",
-    descricao: "Envio rápido pelos Correios. Calculado pelo CEP da cliente.",
+    descricao: "Envio rápido pelos Correios com taxa fixa configurável.",
     ativa: false,
     prazo: "1–3 dias úteis",
+    valor: 45,
   },
 ];
 
@@ -213,17 +216,8 @@ function FretePage() {
       // 1. Salva no cache local
       localStorage.setItem(freteKey(storeId), JSON.stringify(config));
 
-      // 2. Persiste na nuvem do Supabase (stores.metadata.frete)
-      const currentMeta = (store?.metadata as Record<string, unknown> | null) || {};
-      await supabase
-        .from("stores")
-        .update({
-          metadata: {
-            ...currentMeta,
-            frete: config,
-          } as never,
-        })
-        .eq("id", storeId);
+      // 2. Persiste na nuvem do Supabase de forma atômica (stores.metadata.frete)
+      await mergeStoreMetadata(storeId, { frete: config });
 
       void queryClient.invalidateQueries({ queryKey: ["active_store"] });
       void queryClient.invalidateQueries({ queryKey: ["vitrine-store"] });

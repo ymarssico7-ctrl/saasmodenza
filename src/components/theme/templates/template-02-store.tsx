@@ -1449,18 +1449,20 @@ export function Template02Store({
       }
       case "product_grid": {
         const s = section as ProductGridSection;
+        const featuredList = PRODUCTS.filter((p) => p.isNew && p.estoque > 0);
         const products =
           s.settings.source === "newest"
-            ? PRODUCTS.filter((p) => p.isNew).slice(0, s.settings.count)
+            ? PRODUCTS.slice(0, s.settings.count)
             : s.settings.source === "featured"
-              ? PRODUCTS.filter((p) => p.estoque > 0)
-              : PRODUCTS;
+              ? (featuredList.length > 0 ? featuredList : PRODUCTS.filter((p) => p.estoque > 0)).slice(0, s.settings.count)
+              : PRODUCTS.slice(0, s.settings.count);
         const colsMap: Record<number, string> = {
           2: "lg:grid-cols-2",
           3: "lg:grid-cols-3",
           4: "lg:grid-cols-4",
+          6: "lg:grid-cols-6",
         };
-        const colsClass = colsMap[Math.min(s.settings.columns ?? 4, 4)] ?? "lg:grid-cols-4";
+        const colsClass = colsMap[s.settings.columns ?? 4] ?? "lg:grid-cols-4";
         return (
           <SectionWrap key={section.id} section={section}>
             <section className="mx-auto max-w-[1500px] px-5 pb-16 lg:px-10 lg:pb-24">
@@ -1551,8 +1553,7 @@ export function Template02Store({
               }
             >
               <div
-                className="mx-auto grid max-w-[1500px] items-center gap-10 px-5 py-16 lg:gap-20 lg:px-10 lg:py-24"
-                style={{ gridTemplateColumns: "repeat(2, minmax(0, 1fr))" }}
+                className="mx-auto grid max-w-[1500px] grid-cols-1 md:grid-cols-2 items-center gap-10 px-5 py-16 lg:gap-20 lg:px-10 lg:py-24"
               >
                 {isLeft ? (
                   <>

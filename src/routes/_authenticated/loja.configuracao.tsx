@@ -38,6 +38,7 @@ import {
   setVitrineAtiva,
 } from "@/lib/vitrine-settings";
 import { supabase } from "@/integrations/supabase/client";
+import { mergeStoreMetadata } from "@/lib/store-metadata";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/loja/configuracao")({
@@ -88,21 +89,13 @@ function AparenciaPage() {
     setAtiva(novoStatus);
     setVitrineAtiva(storeId, novoStatus);
     try {
-      const currentMeta =
-        typeof store?.metadata === "object" && store?.metadata ? store.metadata : {};
-      await supabase
-        .from("stores")
-        .update({
-          metadata: {
-            ...(currentMeta as Record<string, unknown>),
-            vitrine_ativa: novoStatus,
-            vitrineSettings: {
-              ...getVitrineSettings(storeId),
-              ativa: novoStatus,
-            },
-          },
-        })
-        .eq("id", storeId);
+      await mergeStoreMetadata(storeId, {
+        vitrine_ativa: novoStatus,
+        vitrineSettings: {
+          ...getVitrineSettings(storeId),
+          ativa: novoStatus,
+        },
+      });
       void queryClient.invalidateQueries();
     } catch (e) {
       console.error("Erro ao sincronizar status da vitrine:", e);
@@ -133,22 +126,14 @@ function AparenciaPage() {
         titularPix: titularPix.trim(),
       };
 
-      // 1) Persiste no Supabase (tabela stores.metadata) para sincronizar entre todos os dispositivos
+      // 1) Persiste no Supabase de forma atômica (chavePix é isolada em store_pix_config pela RPC)
       try {
-        const currentMeta =
-          typeof store?.metadata === "object" && store?.metadata ? store.metadata : {};
-        await supabase
-          .from("stores")
-          .update({
-            metadata: {
-              ...(currentMeta as Record<string, unknown>),
-              vitrineSettings: vitrinePayload,
-              descricao,
-              capaUrl,
-              vitrine_ativa: ativa,
-            },
-          })
-          .eq("id", storeId);
+        await mergeStoreMetadata(storeId, {
+          vitrineSettings: vitrinePayload,
+          descricao,
+          capaUrl,
+          vitrine_ativa: ativa,
+        });
       } catch (errDb) {
         console.error("Erro ao gravar metadata no Supabase:", errDb);
       }

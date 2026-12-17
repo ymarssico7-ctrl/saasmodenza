@@ -514,7 +514,7 @@ function Estoque() {
       setNewPieceOpen(false);
       // Auto-publicar na vitrine se a flag estiver ativa
       if (newId && getAutoPublish()) {
-        patchShowcaseConfig(newId, { ativo: true });
+        patchShowcaseConfig(newId, { ativo: true }, storeId);
         toast.info("Peça publicada automaticamente na vitrine", {
           description: "Você pode ajustar a visibilidade em Loja → Produtos.",
           duration: 4000,

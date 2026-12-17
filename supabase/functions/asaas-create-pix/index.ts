@@ -106,11 +106,8 @@ Deno.serve(async (req: Request) => {
       }, 422);
     }
 
-    // 2. Recupera a API Key da subconta
-    // A api_key_ref é o ID no Supabase Vault ou a chave em texto (sandbox)
-    const apiKey = IS_SANDBOX
-      ? Deno.env.get("ASAAS_PLATFORM_KEY")! // Em sandbox, usa a Platform Key
-      : paymentAccount.api_key_ref;          // Em produção, api_key_ref é a key da subconta
+    // 2. Recupera a API Key da subconta (prioriza api_key_ref da subconta)
+    const apiKey = paymentAccount.api_key_ref || Deno.env.get("ASAAS_PLATFORM_KEY")!;
 
     // 3. Prepara a data de vencimento (hoje + 1 dia para evitar rejeição por horário)
     const dueDate = new Date();

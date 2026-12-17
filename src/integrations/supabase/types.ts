@@ -579,6 +579,54 @@ export type Database = {
         };
         Returns: Json;
       };
+      refund_order_and_restore_stock: {
+        Args: {
+          p_order_id: string;
+          p_new_payment_status?: string;
+        };
+        Returns: Json;
+      };
+      patch_store_metadata: {
+        Args: {
+          p_store_id: string;
+          p_patch: Json;
+          p_record_theme_history?: boolean;
+        };
+        Returns: Json;
+      };
+      is_slug_available: {
+        Args: {
+          p_slug: string;
+          p_exclude_owner_id?: string;
+        };
+        Returns: boolean;
+      };
+      get_public_storefront: {
+        Args: {
+          p_slug: string;
+        };
+        Returns: Json;
+      };
+      get_store_pix_for_checkout: {
+        Args: {
+          p_store_id: string;
+        };
+        Returns: Json;
+      };
+      create_storefront_order: {
+        Args: {
+          p_store_id: string;
+          p_customer_name: string;
+          p_customer_phone: string;
+          p_customer_email: string;
+          p_customer_address: Json;
+          p_items: Json;
+          p_payment_method: string;
+          p_shipping_option_id?: string;
+          p_coupon_code?: string;
+        };
+        Returns: Json;
+      };
     };
     Enums: {
       [_ in never]: never;

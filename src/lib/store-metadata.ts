@@ -22,6 +22,18 @@ export async function mergeStoreMetadata(
   patch: Record<string, unknown>,
 ): Promise<{ error: Error | null; metadata: Record<string, unknown> | null }> {
   try {
+    // 1. Tenta atualização atômica via RPC (FOR UPDATE no PostgreSQL)
+    const { data: rpcMeta, error: rpcErr } = await supabase.rpc("patch_store_metadata", {
+      p_store_id: storeId,
+      p_patch: patch as never,
+      p_record_theme_history: false,
+    });
+
+    if (!rpcErr && rpcMeta && typeof rpcMeta === "object") {
+      return { error: null, metadata: rpcMeta as Record<string, unknown> };
+    }
+
+    // 2. Fallback caso a migration ainda não tenha sido aplicada
     const { data: freshRow, error: fetchError } = await supabase
       .from("stores")
       .select("metadata")
@@ -66,6 +78,21 @@ export async function saveStoreThemeToCloud(
   options?: { recordHistory?: boolean },
 ): Promise<{ error: Error | null; metadata: Record<string, unknown> | null }> {
   try {
+    // 1. Tenta atualização atômica via RPC (FOR UPDATE no PostgreSQL)
+    const { data: rpcMeta, error: rpcErr } = await supabase.rpc("patch_store_metadata", {
+      p_store_id: storeId,
+      p_patch: {
+        theme,
+        templateId: theme.settings.templateId,
+      } as never,
+      p_record_theme_history: Boolean(options?.recordHistory),
+    });
+
+    if (!rpcErr && rpcMeta && typeof rpcMeta === "object") {
+      return { error: null, metadata: rpcMeta as Record<string, unknown> };
+    }
+
+    // 2. Fallback caso a migration ainda não tenha sido aplicada
     const { data: freshRow, error: fetchError } = await supabase
       .from("stores")
       .select("metadata")

@@ -242,7 +242,7 @@ function GaleriaTemplatesPage() {
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-primary/15 px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-primary">
               <Sparkles className="h-3.5 w-3.5" />
-              Diferencial Modaly · Zero Habilidade
+              Diferencial Vestui · Zero Habilidade
             </div>
             <h3 className="text-xl font-bold tracking-tight text-foreground">
               Construa sua Loja Online em 3 Cliques
@@ -353,7 +353,7 @@ function GaleriaTemplatesPage() {
         open={wizardOpen}
         onOpenChange={setWizardOpen}
         onSuccess={() => {
-          setActiveTemplateId("template-02");
+          setActiveTemplateId(loadTheme().settings.templateId || "template-02");
           window.dispatchEvent(new CustomEvent("wizard-completed"));
           window.dispatchEvent(new Event("theme-changed"));
         }}

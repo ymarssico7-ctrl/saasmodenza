@@ -110,10 +110,8 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    // Recupera API Key correspondente
-    const apiKey = IS_SANDBOX
-      ? Deno.env.get("ASAAS_PLATFORM_KEY")!
-      : (paymentAccount.api_key_ref || Deno.env.get("ASAAS_PLATFORM_KEY")!);
+    // Recupera API Key correspondente (prioriza api_key_ref da subconta)
+    const apiKey = paymentAccount.api_key_ref || Deno.env.get("ASAAS_PLATFORM_KEY")!;
 
     // Consulta Saldo Real na API do Asaas
     const balanceRes = await fetch(`${ASAAS_BASE}/finance/balance`, {

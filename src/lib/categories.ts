@@ -102,9 +102,16 @@ export async function saveStoreCategories(
   };
 
   try {
-    const { error } = await supabase.from("stores").update({ metadata: updatedMeta }).eq("id", storeId);
-    if (error) {
-      console.warn("Não foi possível salvar categorias no Supabase, mantido em cache local:", error.message);
+    const { error: rpcErr } = await supabase.rpc("patch_store_metadata", {
+      p_store_id: storeId,
+      p_patch: { categories } as never,
+      p_record_theme_history: false,
+    });
+    if (rpcErr) {
+      const { error } = await supabase.from("stores").update({ metadata: updatedMeta as never }).eq("id", storeId);
+      if (error) {
+        console.warn("Não foi possível salvar categorias no Supabase, mantido em cache local:", error.message);
+      }
     }
   } catch (err) {
     console.warn("Exceção ao salvar categorias:", err);

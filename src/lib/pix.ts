@@ -103,13 +103,16 @@ export function generatePixPayload(params: PixBrCodeParams): string {
   return payloadWithoutCrc + crc16(payloadWithoutCrc);
 }
 
+import { generateQrMatrix, qrMatrixToDataUrl } from "./qr-generator";
+
 /**
- * Gera a URL do QR Code para exibição.
- * Retorna uma URL de imagem PNG pronta para uso em <img src={...} />.
+ * Gera a Data URL do QR Code localmente (sem enviar chave Pix/valor para APIs externas).
  */
 export function generatePixQrCodeUrl(
   payload: string,
   size: number = 200,
 ): string {
-  return `https://api.qrserver.com/v1/create-qr-code/?size=${size}x${size}&data=${encodeURIComponent(payload)}&format=png&ecc=M`;
+  if (typeof document === "undefined") return "";
+  const matrix = generateQrMatrix(payload);
+  return qrMatrixToDataUrl(matrix, size, "#09090b", "#ffffff");
 }

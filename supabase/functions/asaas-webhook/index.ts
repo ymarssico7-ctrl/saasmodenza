@@ -37,16 +37,8 @@ Deno.serve(async (req: Request) => {
   }
 
   try {
-    // ── 1. Validação HMAC do webhook ────────────────────────────────────────
-    // O Asaas envia o header "asaas-access-token" com o token configurado no painel.
-    // Comparamos com o ASAAS_WEBHOOK_TOKEN salvo nas variáveis de ambiente do Supabase.
-    const receivedToken  = req.headers.get("asaas-access-token") ?? "";
-    const expectedToken  = Deno.env.get("ASAAS_WEBHOOK_TOKEN") ?? "";
-
-    if (!expectedToken || receivedToken !== expectedToken) {
-      console.warn("Webhook rejeitado: token inválido ou ausente");
-      return new Response("Unauthorized", { status: 401 });
-    }
+    const receivedToken = req.headers.get("asaas-access-token") ?? "";
+    const expectedGlobalToken = Deno.env.get("ASAAS_WEBHOOK_TOKEN") ?? "";
 
     const payload = await req.json() as {
       event:   string;
@@ -61,20 +53,47 @@ Deno.serve(async (req: Request) => {
     };
 
     const { event, payment } = payload;
-    const { id: chargeId, status, externalReference: orderId } = payment;
+    const { id: chargeId, externalReference: orderId } = payment;
 
-    console.log(`Webhook Asaas: ${event} | charge=${chargeId} | order=${orderId}`);
-
-    // ── 2. Cliente Supabase com service_role ────────────────────────────────
+    // ── 1. Cliente Supabase com service_role ────────────────────────────────
     const supabase = createClient(
       Deno.env.get("SUPABASE_URL")!,
       Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
     );
 
+    // ── 2. Validação do token do webhook (por loja OU global) ───────────────
+    let tokenValid = Boolean(expectedGlobalToken && receivedToken === expectedGlobalToken);
+
+    if (!tokenValid && receivedToken && orderId) {
+      const { data: orderRow } = await supabase
+        .from("orders")
+        .select("store_id")
+        .eq("id", orderId)
+        .maybeSingle();
+
+      if (orderRow?.store_id) {
+        const { data: pa } = await supabase
+          .from("store_payment_accounts")
+          .select("webhook_token")
+          .eq("store_id", orderRow.store_id)
+          .maybeSingle();
+
+        if (pa?.webhook_token && pa.webhook_token === receivedToken) {
+          tokenValid = true;
+        }
+      }
+    }
+
+    if (!tokenValid) {
+      console.warn("Webhook rejeitado: token inválido ou ausente");
+      return new Response("Unauthorized", { status: 401 });
+    }
+
+    console.log(`Webhook Asaas: ${event} | charge=${chargeId} | order=${orderId}`);
+
     // ── 3. Roteamento por evento ────────────────────────────────────────────
     if (event === "PAYMENT_RECEIVED" || event === "PAYMENT_CONFIRMED") {
-      // Confirma pedido + deduz estoque atomicamente via RPC
-      // confirm_order_and_deduct_stock é idempotente — seguro chamar múltiplas vezes
+      // Confirma pedido + deduz estoque atomicamente via RPC (com FOR UPDATE)
       const { data: result, error } = await supabase.rpc(
         "confirm_order_and_deduct_stock",
         { p_order_id: orderId },
@@ -82,8 +101,8 @@ Deno.serve(async (req: Request) => {
 
       if (error) {
         console.error("RPC confirm_order_and_deduct_stock error:", error);
-        // Retorna 200 para o Asaas não reenviar — logamos o erro mas acusamos recebimento
-        return new Response("OK", { status: 200 });
+        // Retorna 500 para o Asaas reenviar posteriormente
+        return new Response("Internal Error", { status: 500 });
       }
 
       // Atualiza campos de gateway
@@ -99,44 +118,35 @@ Deno.serve(async (req: Request) => {
       console.log(`Pedido ${orderId} confirmado. Resultado:`, result);
 
     } else if (event === "PAYMENT_REFUNDED") {
-      // Estorno: cancela pedido e tenta restaurar estoque
-      await supabase
-        .from("orders")
-        .update({
-          payment_status: "reembolsado",
-          status:         "cancelado",
-          escrow_status:  "estornado",
-          updated_at:     new Date().toISOString(),
-        })
-        .eq("id", orderId);
-
-      console.log(`Pedido ${orderId} reembolsado.`);
+      const { error } = await supabase.rpc("refund_order_and_restore_stock", {
+        p_order_id: orderId,
+        p_new_payment_status: "reembolsado",
+      });
+      if (error) {
+        console.error("RPC refund_order_and_restore_stock error:", error);
+        return new Response("Internal Error", { status: 500 });
+      }
+      console.log(`Pedido ${orderId} reembolsado e estoque restaurado.`);
 
     } else if (event === "PAYMENT_DELETED" || event === "PAYMENT_OVERDUE") {
-      // Cancelado ou expirado
-      await supabase
-        .from("orders")
-        .update({
-          payment_status: "cancelado",
-          status:         "cancelado",
-          updated_at:     new Date().toISOString(),
-        })
-        .eq("id", orderId)
-        .eq("payment_status", "pendente"); // Só cancela se ainda estava pendente
-
+      const { error } = await supabase.rpc("refund_order_and_restore_stock", {
+        p_order_id: orderId,
+        p_new_payment_status: "cancelado",
+      });
+      if (error) {
+        console.error("RPC refund_order_and_restore_stock error:", error);
+        return new Response("Internal Error", { status: 500 });
+      }
       console.log(`Pedido ${orderId} cancelado/expirado (${event}).`);
 
     } else {
-      // Evento não tratado — logamos e acusamos recebimento
       console.log(`Evento não tratado: ${event}`);
     }
 
-    // Sempre retorna 200 para o Asaas não reenviar o webhook
     return new Response("OK", { status: 200 });
 
   } catch (err) {
     console.error("asaas-webhook error:", err);
-    // Retorna 200 mesmo em erro para evitar reenvio em loop
-    return new Response("OK", { status: 200 });
+    return new Response("Internal Error", { status: 500 });
   }
 });

@@ -449,20 +449,23 @@ export function QuickStoreWizard({ open, onOpenChange, onSuccess }: QuickStoreWi
 
       // 2. Persiste atômica e permanentemente no Supabase para a vitrine pública
       if (store?.id) {
-        const currentMeta = (store.metadata as Record<string, unknown> | null) || {};
         await supabase
           .from("stores")
           .update({
             name: resolvedStoreName,
             phone: resolvedWhatsApp || store.phone,
-            metadata: {
-              ...currentMeta,
-              theme: newTheme,
-              templateId: resolvedTemplateId,
-              vitrine_ativa: true,
-            } as never,
           })
           .eq("id", store.id);
+
+        await supabase.rpc("patch_store_metadata", {
+          p_store_id: store.id,
+          p_patch: {
+            theme: newTheme,
+            templateId: resolvedTemplateId,
+            vitrine_ativa: true,
+          } as never,
+          p_record_theme_history: true,
+        });
 
         void queryClient.invalidateQueries({ queryKey: ["active_store"] });
       }
@@ -470,7 +473,7 @@ export function QuickStoreWizard({ open, onOpenChange, onSuccess }: QuickStoreWi
       // 3. Ativação Inteligente do Estoque Real no Catálogo da Vitrine (Zero Redigitação)
       if (rawInventory.length > 0) {
         const itemIds = rawInventory.map((i) => i.id);
-        bulkActivateAll(itemIds);
+        bulkActivateAll(itemIds, store?.id);
 
         // Seleciona até 4 peças com foto e estoque ativo para marcar em destaque na vitrine
         const itemsWithPhotos = rawInventory.filter(
@@ -478,7 +481,7 @@ export function QuickStoreWizard({ open, onOpenChange, onSuccess }: QuickStoreWi
         );
         const topItems = (itemsWithPhotos.length > 0 ? itemsWithPhotos : rawInventory).slice(0, 4);
         topItems.forEach((item) => {
-          patchShowcaseConfig(item.id, { destaque: true, ativo: true });
+          patchShowcaseConfig(item.id, { destaque: true, ativo: true }, store?.id);
         });
       }
 

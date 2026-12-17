@@ -683,7 +683,7 @@ function CompartilharPage() {
               </div>
 
               <div className="text-center text-[8px] text-zinc-500 pb-1">
-                {slug}.vestui.com.br
+                vestui.com.br/vitrine/{slug}
               </div>
             </div>
             <p className="text-[11px] text-muted-foreground mt-2">

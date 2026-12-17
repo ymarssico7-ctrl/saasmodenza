@@ -41,6 +41,7 @@ import { brl, toNumber } from "@/lib/format";
 import { useStore } from "@/lib/store-context";
 import { dateBR, type Cupom } from "@/data/loja";
 import { supabase } from "@/integrations/supabase/client";
+import { mergeStoreMetadata } from "@/lib/store-metadata";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/_authenticated/loja/cupons")({
@@ -196,21 +197,11 @@ function CuponsPage() {
     };
   }, [pedidosComCupom]);
 
-  // Sincronização com o Supabase (Nuvem)
+  // Sincronização atômica com o Supabase (Nuvem)
   const sincronizarNuvem = async (novaLista: Cupom[]) => {
     if (!storeId) return;
     try {
-      const currentMeta =
-        typeof store?.metadata === "object" && store?.metadata ? store.metadata : {};
-      await supabase
-        .from("stores")
-        .update({
-          metadata: {
-            ...(currentMeta as Record<string, unknown>),
-            cupons: novaLista,
-          },
-        })
-        .eq("id", storeId);
+      await mergeStoreMetadata(storeId, { cupons: novaLista });
     } catch (err) {
       console.error("Falha ao sincronizar cupons no Supabase:", err);
     }
@@ -294,7 +285,11 @@ function CuponsPage() {
     const desc = c.tipo === "percentual" ? `${c.valor}% de desconto` : `${brl(c.valor)} de desconto`;
     const condMinimo = c.valor_minimo ? ` em compras a partir de ${brl(c.valor_minimo)}` : "";
     const condValidade = c.validade ? `\n⏳ Válido até ${dateBR(c.validade)}.` : "";
-    const linkVitrine = store?.slug ? `https://${store.slug}.vestui.com.br` : "";
+    const origin =
+      typeof window !== "undefined" && window.location.origin
+        ? window.location.origin
+        : "https://vestui.com.br";
+    const linkVitrine = store?.slug ? `${origin}/vitrine/${store.slug}` : "";
     const texto = `🛍️ *Presente especial da ${lojaNome}!* \n\nUse o cupom *${c.codigo}* e garanta *${desc}*${condMinimo}!${condValidade}${linkVitrine ? `\n\nAcesse nossa vitrine e aproveite: ${linkVitrine}` : ""}`;
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(texto)}`, "_blank");
   };

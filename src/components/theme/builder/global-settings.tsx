@@ -180,7 +180,7 @@ export function GlobalSettings() {
     patch({ fontBody: v as FontBody });
   };
 
-  // Troca de template direto do builder — aplica preset completo preservando nome/whatsapp
+  // Troca de template direto do builder — aplica paleta e tipografia preservando seções e textos
   const handleTemplateChange = (templateId: string) => {
     const overrides: { storeName?: string; storeWhatsApp?: string; logoUrl?: string } = {
       storeName: s.storeName,
@@ -190,9 +190,26 @@ export function GlobalSettings() {
       overrides.logoUrl = s.logoUrl;
     }
     const preset = getPresetThemeForTemplate(templateId, overrides);
-    dispatch({ type: "LOAD_THEME", theme: preset });
+    const mergedTheme = {
+      ...theme,
+      settings: {
+        ...theme.settings,
+        templateId: preset.settings.templateId,
+        colorBackground: preset.settings.colorBackground,
+        colorForeground: preset.settings.colorForeground,
+        colorPrimary: preset.settings.colorPrimary,
+        colorCanvas: preset.settings.colorCanvas,
+        colorBorder: preset.settings.colorBorder,
+        fontDisplay: preset.settings.fontDisplay,
+        fontBody: preset.settings.fontBody,
+        borderRadius: preset.settings.borderRadius,
+      },
+      sections: theme.sections.length > 0 ? theme.sections : preset.sections,
+      order: theme.order.length > 0 ? theme.order : preset.order,
+    };
+    dispatch({ type: "LOAD_THEME", theme: mergedTheme, markDirty: true });
     toast.success("Template atualizado!", {
-      description: "Suas cores e tipografia foram ajustadas. Publique para salvar.",
+      description: "Suas cores e tipografia foram ajustadas. Clique em Publicar para salvar.",
     });
   };
 

@@ -186,7 +186,7 @@ function Onboarding() {
         });
         try {
           const demoStore = {
-            id: "demo-store",
+            id: "00000000-0000-0000-0000-000000000000",
             owner_id: uid,
             ...storePatch,
             metadata: {

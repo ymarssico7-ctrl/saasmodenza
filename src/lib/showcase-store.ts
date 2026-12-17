@@ -138,6 +138,14 @@ export async function syncShowcaseToCloud(
       return true;
     }
 
+    const { error: rpcErr } = await supabase.rpc("patch_store_metadata", {
+      p_store_id: targetStoreId,
+      p_patch: { showcaseConfigs: map } as never,
+      p_record_theme_history: false,
+    });
+
+    if (!rpcErr) return true;
+
     const { data: storeData } = await supabase
       .from("stores")
       .select("metadata")

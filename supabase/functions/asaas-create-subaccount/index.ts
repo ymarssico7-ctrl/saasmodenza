@@ -184,10 +184,15 @@ Deno.serve(async (req: Request) => {
       api_key_ref:  createData.apiKey, // Em produção: criptografar com AES-256
       status:       "ativa",
       kyc_data:     {
-        name:       body.name,
-        cpfCnpj:    body.cpfCnpj,
-        email:      body.email,
-        postalCode: body.postalCode,
+        name:         body.name,
+        cpfCnpj:      body.cpfCnpj,
+        email:        body.email,
+        postalCode:   body.postalCode,
+        bankCode:     body.bankCode,
+        agency:       body.agency,
+        account:      body.account,
+        accountDigit: body.accountDigit,
+        accountType:  body.accountType,
       },
     }, { onConflict: "store_id" });
 

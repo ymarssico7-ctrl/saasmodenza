@@ -803,16 +803,18 @@ export function Template01Store({
                 (p) => p.categoria.toLowerCase().trim() === activeCategory.toLowerCase().trim(),
               )
             : PRODUCTS;
+        const featuredFiltered = filteredByCategory.filter((p) => p.destaque);
         const products =
-          s.settings.source === "newest"
-            ? filteredByCategory.slice(0, s.settings.count)
+          s.settings.source === "featured" && featuredFiltered.length > 0
+            ? featuredFiltered.slice(0, s.settings.count)
             : filteredByCategory.slice(0, s.settings.count);
         const colsMap: Record<number, string> = {
           2: "lg:grid-cols-2",
           3: "lg:grid-cols-3",
           4: "lg:grid-cols-4",
+          6: "lg:grid-cols-6",
         };
-        const colsClass = colsMap[Math.min(s.settings.columns ?? 3, 4)] ?? "lg:grid-cols-3";
+        const colsClass = colsMap[s.settings.columns ?? 3] ?? "lg:grid-cols-3";
         return (
           <SectionWrap key={section.id} section={section}>
             <section id="vitrine" className="mx-auto max-w-[1400px] px-6 pb-24 lg:px-10">

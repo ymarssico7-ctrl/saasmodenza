@@ -82,19 +82,23 @@ export function ImageUploadField({
     if (!file) return;
     setIsCompressing(true);
     try {
-      // 1. Tenta upload no bucket Supabase Storage se disponível
+      // 1. Tenta upload no bucket Supabase Storage com prefixo do usuário (exigido pela policy RLS)
       let uploadedUrl: string | null = null;
       try {
-        const fileExt = file.name.split(".").pop() || "webp";
-        const fileName = `${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
-        const { data, error } = await supabase.storage.from("store-assets").upload(fileName, file, {
-          cacheControl: "3600",
-          upsert: false,
-        });
-        if (!error && data?.path) {
-          const { data: pubData } = supabase.storage.from("store-assets").getPublicUrl(data.path);
-          if (pubData?.publicUrl) {
-            uploadedUrl = pubData.publicUrl;
+        const { data: authData } = await supabase.auth.getUser();
+        const userId = authData.user?.id;
+        if (userId) {
+          const fileExt = file.name.split(".").pop() || "webp";
+          const fileName = `${userId}/${Date.now()}-${Math.random().toString(36).substring(2, 9)}.${fileExt}`;
+          const { data, error } = await supabase.storage.from("store-assets").upload(fileName, file, {
+            cacheControl: "3600",
+            upsert: false,
+          });
+          if (!error && data?.path) {
+            const { data: pubData } = supabase.storage.from("store-assets").getPublicUrl(data.path);
+            if (pubData?.publicUrl) {
+              uploadedUrl = pubData.publicUrl;
+            }
           }
         }
       } catch {

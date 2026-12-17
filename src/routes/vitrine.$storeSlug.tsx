@@ -121,24 +121,22 @@ function VitrineLayout() {
   const [categoria, setCategoria] = useState("Tudo");
   const cart = useCart();
 
-  // ── Busca a loja pelo slug no Supabase ────────────────────────
+  // ── Busca a loja pelo slug no Supabase (via RPC pública sanitizada) ────────
   const { data: store, isLoading: storeLoading } = useQuery<StoreData | null>({
     queryKey: ["vitrine-store", storeSlug],
     queryFn: async () => {
+      // 1. Tenta RPC segura get_public_storefront (não expõe PII nem segredos)
+      const { data: rpcStore, error: rpcErr } = await supabase.rpc("get_public_storefront", {
+        p_slug: storeSlug,
+      });
+
+      if (!rpcErr && rpcStore && typeof rpcStore === "object") {
+        return rpcStore as unknown as StoreData;
+      }
+
+      // 2. Fallback caso a migration ainda não tenha sido aplicada
       const { data, error } = await supabase
         .from("stores")
-        // ─── SEGURANÇA / PII SANITIZATION ─────────────────────────────────────────
-        // NUNCA adicione `metadata` aqui diretamente: o campo contém chavePix (CPF/CNPJ
-        // da lojista), tipoChavePix e titularPix — dados pessoais sensíveis (LGPD/PCI).
-        //
-        // Para ler apenas as chaves seguras (theme, templateId, showcaseConfigs,
-        // vitrineSettings sem chavePix, categorias, descricao, capaUrl) usamos
-        // o PostgREST column filter `metadata->theme` etc. em queries separadas
-        // e construímos um objeto seguro manualmente no cliente.
-        //
-        // A chave Pix da lojista é lida de `vitrineSettings` SOMENTE na etapa
-        // de pagamento Pix, dentro do CartDrawer, via `loadPixSettingsForCheckout`.
-        // ──────────────────────────────────────────────────────────────────────────
         .select([
           "id",
           "name",
@@ -148,33 +146,46 @@ function VitrineLayout() {
           "plan",
           "plan_tier",
           "store_subscription_active",
-          // Extrai sub-chaves públicas do JSONB sem expor o objeto inteiro.
-          // chavePix, tipoChavePix e titularPix NÃO são incluídos.
           "metadata->theme",
           "metadata->templateId",
           "metadata->showcaseConfigs",
           "metadata->vitrineSettings",
+          "metadata->categories",
           "metadata->categorias",
           "metadata->descricao",
           "metadata->capaUrl",
           "metadata->store_subscription_active",
           "metadata->cupons",
           "metadata->frete",
+          "metadata->vitrine_ativa",
         ].join(", "))
         .eq("slug", storeSlug)
         .maybeSingle();
       if (error) throw error;
       if (!data) return null;
-      // Reconstrói um objeto `metadata` seguro apenas com as chaves públicas extraídas.
-      // O PostgREST retorna cada `metadata->key` como propriedade `key` no objeto.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const raw = data as Record<string, any>;
       const safeMetadata: Record<string, unknown> = {};
-      const pubKeys = ["theme", "templateId", "showcaseConfigs", "vitrineSettings", "categorias", "descricao", "capaUrl", "store_subscription_active", "cupons", "frete"] as const;
+      const pubKeys = [
+        "theme",
+        "templateId",
+        "showcaseConfigs",
+        "vitrineSettings",
+        "categories",
+        "categorias",
+        "descricao",
+        "capaUrl",
+        "store_subscription_active",
+        "cupons",
+        "frete",
+        "vitrine_ativa",
+      ] as const;
       for (const k of pubKeys) {
         if (raw[k] !== undefined && raw[k] !== null) safeMetadata[k] = raw[k];
       }
-      // Remove chaves Pix de vitrineSettings se vieram por engano via JSON
+      if (!safeMetadata["categories"] && safeMetadata["categorias"]) {
+        safeMetadata["categories"] = safeMetadata["categorias"];
+      }
       if (safeMetadata["vitrineSettings"] && typeof safeMetadata["vitrineSettings"] === "object") {
         const vs = { ...(safeMetadata["vitrineSettings"] as Record<string, unknown>) };
         delete vs["chavePix"];
@@ -194,17 +205,23 @@ function VitrineLayout() {
         metadata: safeMetadata,
       } as StoreData;
     },
-    staleTime: 10_000, // 10s — vitrine pública pode ser cacheada pelo React-Query
-    gcTime: 60_000,    // 60s — mantém no cache do cliente para navegação rápida
+    staleTime: 10_000,
+    gcTime: 60_000,
   });
 
-  // ── Busca o inventário da loja ────────────────────────────────
-  // A política RLS (inventory_public_select_showcase) garante acesso anônimo.
-  // Usamos apenas user_id para evitar conflito de tipos com o schema Supabase.
+  // ── Busca o inventário da loja (isolado por store_id) ─────────────────────
   const { data: inventoryItems = [], isLoading: inventoryLoading } = useQuery({
-    queryKey: ["vitrine-inventory", store?.owner_id],
+    queryKey: ["vitrine-inventory", store?.id, store?.owner_id],
     queryFn: async () => {
-      if (!store?.owner_id) return [];
+      if (!store?.id) return [];
+      const { data: byStore, error: storeErr } = await supabase
+        .from("inventory_items")
+        .select("id, user_id, store_id, name, category, color, sizes, sale_price, photo_url, created_at, updated_at")
+        .eq("store_id", store.id);
+      if (!storeErr && byStore && byStore.length > 0) {
+        return byStore;
+      }
+      if (!store.owner_id) return [];
       const { data, error } = await supabase
         .from("inventory_items")
         .select("id, user_id, store_id, name, category, color, sizes, sale_price, photo_url, created_at, updated_at")
@@ -215,7 +232,7 @@ function VitrineLayout() {
       }
       return data ?? [];
     },
-    enabled: Boolean(store?.owner_id),
+    enabled: Boolean(store?.id),
   });
 
   // ── Entitlements Canônicos da Loja (White-Label e Catálogo vs Sacola) ──
@@ -494,6 +511,37 @@ function VitrineLayout() {
               Voltar ao Início
             </a>
           </div>
+        </div>
+      </div>
+    );
+  }
+
+  const isVitrinePaused =
+    storeMetadata?.["vitrine_ativa"] === false &&
+    vitrineSettings.ativa === false;
+
+  if (isVitrinePaused) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#FAFAF8] p-4">
+        <div className="max-w-md text-center space-y-4">
+          <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+            <ShoppingBag className="h-8 w-8" />
+          </div>
+          <h1 className="text-xl font-bold text-gray-900">{storeName}</h1>
+          <p className="text-sm text-gray-600 leading-relaxed">
+            Nossa vitrine online está temporariamente em manutenção. Volte em breve ou fale conosco pelo WhatsApp!
+          </p>
+          {storeWhatsapp && (
+            <a
+              href={`https://wa.me/${storeWhatsapp.replace(/\D/g, "").startsWith("55") ? storeWhatsapp.replace(/\D/g, "") : `55${storeWhatsapp.replace(/\D/g, "")}`}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-full bg-[#25D366] px-6 py-3 text-sm font-semibold text-white shadow-sm hover:opacity-90"
+            >
+              <MessageCircle className="h-4 w-4" />
+              Falar no WhatsApp
+            </a>
+          )}
         </div>
       </div>
     );
@@ -1649,25 +1697,18 @@ function CartDrawer({
       });
       return;
     }
-    // 2. Busca no Supabase apenas a sub-chave vitrineSettings (que inclui chavePix)
-    //    Esta query é feita somente quando o cliente confirma que quer pagar com Pix.
+    // 2. Busca via RPC segura get_store_pix_for_checkout (lê store_pix_config sem expor PII na carga inicial)
     supabase
-      .from("stores")
-      .select("metadata->vitrineSettings")
-      .eq("id", storeId)
-      .maybeSingle()
+      .rpc("get_store_pix_for_checkout", { p_store_id: storeId })
       .then(({ data, error }) => {
-        if (error || !data) return;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const vs2 = (data as Record<string, any>)["vitrineSettings"] as Record<string, unknown> | null;
-        if (vs2) {
-          setPixSettingsLazy({
-            ...(vs2["chavePix"]     ? { chavePix:     vs2["chavePix"]     as string } : {}),
-            ...(vs2["tipoChavePix"] ? { tipoChavePix: vs2["tipoChavePix"] as string } : {}),
-            ...(vs2["titularPix"]   ? { titularPix:   vs2["titularPix"]   as string } : {}),
-            ...(vs2["estado"]       ? { estado:       vs2["estado"]       as string } : {}),
-          });
-        }
+        if (error || !data || typeof data !== "object") return;
+        const px = data as Record<string, unknown>;
+        setPixSettingsLazy({
+          ...(px["chavePix"] ? { chavePix: px["chavePix"] as string } : {}),
+          ...(px["tipoChavePix"] ? { tipoChavePix: px["tipoChavePix"] as string } : {}),
+          ...(px["titularPix"] ? { titularPix: px["titularPix"] as string } : {}),
+          ...(px["estado"] ? { estado: px["estado"] as string } : {}),
+        });
       });
   }, [checkoutStep, storeId, pixSettingsFetched, vs]);
 
@@ -1914,152 +1955,70 @@ function CartDrawer({
         ? { label: freteSelecionado.label, valor: valorFrete }
         : undefined;
 
-      // ── 1) Incrementa uso do cupom (Atômico no PostgreSQL + fallback) ────
-      if (cupomAplicado) {
-        try {
-          // 1a. Tenta incremento atômico no PostgreSQL (FOR UPDATE — previne race conditions)
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const { data: rpcRes, error: rpcErr } = await (supabase.rpc as any)(
-            "increment_coupon_usage",
-            {
-              p_store_id: storeId,
-              p_coupon_code: cupomAplicado.codigo,
-            },
-          );
-
-          if (!rpcErr && (rpcRes as any)?.success) {
-            // Sucesso atômico! Sincroniza cache local se disponível
-            const chave = `vestui_cupons_${storeId}`;
-            const raw = localStorage.getItem(chave);
-            if (raw) {
-              try {
-                const lista = JSON.parse(raw) as Array<{ codigo: string; usos: number }>;
-                const atualizado = lista.map((c) =>
-                  c.codigo === cupomAplicado.codigo ? { ...c, usos: ((rpcRes as any).novo_usos ?? c.usos + 1) } : c,
-                );
-                localStorage.setItem(chave, JSON.stringify(atualizado));
-              } catch { /* silencia */ }
-            }
-          } else {
-            // 1b. Fallback caso a RPC ainda não esteja disponível no banco
-            const chave = `vestui_cupons_${storeId}`;
-            const raw =
-              localStorage.getItem(chave) ||
-              localStorage.getItem(`vestui_cupons_${storeId}`) ||
-              localStorage.getItem(`vestuli_cupons_${storeId}`);
-            if (raw) {
-              const lista = JSON.parse(raw) as Array<{ codigo: string; usos: number }>;
-              const atualizado = lista.map((c) =>
-                c.codigo === cupomAplicado.codigo ? { ...c, usos: c.usos + 1 } : c,
-              );
-              localStorage.setItem(chave, JSON.stringify(atualizado));
-              try {
-                const { data: sd } = await supabase
-                  .from("stores")
-                  .select("metadata")
-                  .eq("id", storeId)
-                  .maybeSingle();
-                const cm = (sd?.metadata as Record<string, unknown>) || {};
-                await supabase
-                  .from("stores")
-                  .update({ metadata: { ...cm, cupons: atualizado } as never })
-                  .eq("id", storeId);
-              } catch { /* Falha silenciosa — não bloqueia o checkout */ }
-            }
-          }
-        } catch { /* silencia */ }
-      }
-
-      // ── 2) Calcula número sequencial do pedido via Supabase RPC ────
+      // ── 1) Cria pedido com validação server-side (preço, cupom, frete e estoque) ──
       let numeroPedido = `#${Date.now().toString().slice(-4)}${Math.floor(10 + Math.random() * 90)}`;
+      let serverTotal = totalFinal;
+
+      const customerAddressPayload = isRetirada
+        ? { modalidade: "retirada", descricao: "Retirada presencial na loja / balcão" }
+        : {
+            cep: customerCep.trim(),
+            rua: customerRua.trim(),
+            numero: customerNumero.trim(),
+            bairro: customerBairro.trim(),
+            complemento: customerComplemento.trim(),
+          };
+
+      const orderItemsPayload = items.map((i) => ({
+        produtoId: i.id,
+        nome: i.nome,
+        tamanho: i.tamanho,
+        cor: i.cor,
+        qtd: i.quantidade,
+        preco: i.preco,
+      }));
+
       try {
-        const { data: rpcNum, error: rpcErr } = await supabase.rpc("generate_order_number", {
-          p_store_id: storeId,
-        });
-        if (!rpcErr && rpcNum) {
-          numeroPedido = rpcNum;
+        const { data: rpcOrder, error: rpcOrderErr } = await supabase.rpc(
+          "create_storefront_order",
+          {
+            p_store_id: storeId,
+            p_customer_name: customerName.trim(),
+            p_customer_phone: customerPhone.trim(),
+            p_customer_email: customerEmail.trim() || "",
+            p_customer_address: customerAddressPayload as never,
+            p_items: orderItemsPayload as never,
+            p_payment_method: paymentMethod,
+            p_shipping_option_id: freteSelecionado?.id ?? "",
+            p_coupon_code: cupomAplicado?.codigo ?? "",
+          },
+        );
+
+        if (rpcOrderErr) throw rpcOrderErr;
+
+        const resObj = rpcOrder as Record<string, unknown> | null;
+        if (resObj && resObj["success"] === false) {
+          toast.error(String(resObj["error"] || "Não foi possível registrar o pedido."));
+          setIsSubmitting(false);
+          return;
         }
-      } catch {
-        /* fallback com código único garantido */
-      }
 
-      // ── 3) Persiste no Supabase (tabela orders) ──────────────────────
-      const { fee: calculatedFee, net: calculatedNet } = calculateOrderNet(totalFinal, paymentMethod);
-
-      try {
-        const { data: insertedOrder, error } = await supabase.from("orders").insert({
-          store_id: storeId,
-          numero: numeroPedido,
-          customer_name: customerName.trim(),
-          customer_phone: customerPhone.trim(),
-          customer_email: customerEmail.trim() || null,
-          customer_address: isRetirada
-            ? { modalidade: "retirada", descricao: "Retirada presencial na loja / balcão" }
-            : {
-                cep: customerCep.trim(),
-                rua: customerRua.trim(),
-                numero: customerNumero.trim(),
-                bairro: customerBairro.trim(),
-                complemento: customerComplemento.trim(),
-              },
-          items: items.map((i) => ({
-            produtoId: i.id,
-            nome: i.nome,
-            tamanho: i.tamanho,
-            cor: i.cor,
-            qtd: i.quantidade,
-            preco: i.preco,
-          })),
-          subtotal: totalPrice,
-          frete_valor: valorFrete,
-          frete_tipo: freteSelecionado?.label ?? null,
-          desconto: valorDesconto,
-          cupom: cupomAplicado?.codigo ?? null,
-          total: totalFinal,
-          payment_method: paymentMethod,
-          payment_fee: calculatedFee,
-          net_amount: calculatedNet,
-          payment_status: "pendente",
-          status: "novo",
-        }).select("id").maybeSingle();
-        if (error) throw error;
+        const createdOrderId = resObj?.["order_id"] as string | undefined;
+        if (resObj?.["numero"]) numeroPedido = String(resObj["numero"]);
+        if (typeof resObj?.["total"] === "number") serverTotal = resObj["total"] as number;
 
         // ── Pix Dinâmico Asaas: tenta criar cobrança automática ────────────────
-        if (paymentMethod === "pix" && insertedOrder?.id) {
-          const pixMode = await handlePixDinamico(insertedOrder.id);
+        if (paymentMethod === "pix" && createdOrderId) {
+          const pixMode = await handlePixDinamico(createdOrderId);
           if (pixMode === "asaas") {
-            // Pix dinâmico ativo: a vitrine exibe QR Code + aguarda confirmação via webhook
             return;
           }
         }
       } catch (err) {
-        console.error("Erro ao salvar pedido no Supabase:", err);
-        // fallback: salva no localStorage para não bloquear o checkout
-        try {
-          const chaveOrders = `vestui_orders_${storeId}`;
-          const rawOrders = localStorage.getItem(chaveOrders) || "[]";
-          const existentes = JSON.parse(rawOrders) as unknown[];
-          localStorage.setItem(chaveOrders, JSON.stringify([{
-            id: crypto.randomUUID(),
-            numero: numeroPedido,
-            cliente: customerName,
-            telefone: customerPhone,
-            criadoEm: new Date().toISOString(),
-            status: "novo",
-            pagamento: paymentMethod,
-            frete: valorFrete,
-            desconto: valorDesconto,
-            cupom: cupomAplicado?.codigo,
-            itens: items.map((i) => ({
-              produtoId: i.id,
-              nome: i.nome,
-              tamanho: i.tamanho,
-              cor: i.cor,
-              qtd: i.quantidade,
-              preco: i.preco,
-            })),
-          }, ...existentes]));
-        } catch { /* silencia */ }
+        console.error("Erro ao salvar pedido via RPC no Supabase:", err);
+        toast.error("Não foi possível registrar seu pedido agora. Tente novamente.");
+        setIsSubmitting(false);
+        return;
       }
 
       // ── 4) Monta mensagem WhatsApp enriquecida com dados da cliente ──
@@ -2092,7 +2051,7 @@ function CartDrawer({
       const fullMsg = formatWhatsAppMessage(
         storeName,
         items,
-        totalFinal,
+        serverTotal,
         infoCupomWpp,
         infoFreteWpp,
         extraLines,
